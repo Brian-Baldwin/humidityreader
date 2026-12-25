@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Log
 import android.widget.Toast
+import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.CameraSelector
@@ -102,7 +103,8 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun showCapture(uri: Uri) {
+    @VisibleForTesting
+    internal fun showCapture(uri: Uri) {
         viewBinding.ivCapture.setImageURI(uri)
         setCaptureVisible(true)
 
@@ -153,8 +155,6 @@ class MainActivity : AppCompatActivity() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
 
         cameraProviderFuture.addListener({
-            val cameraProvider: ProcessCameraProvider = cameraProviderFuture.get()
-
             val preview = Preview.Builder()
                 .setTargetAspectRatio(AspectRatio.RATIO_16_9)
                 .build()
@@ -169,6 +169,7 @@ class MainActivity : AppCompatActivity() {
             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 
             try {
+                val cameraProvider = cameraProviderFuture.get()
                 cameraProvider.unbindAll()
                 val camera = cameraProvider.bindToLifecycle(
                     this, cameraSelector, preview, imageCapture
@@ -189,7 +190,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
             } catch (exc: Exception) {
-                Log.e(TAG, "Use case binding failed", exc)
+                Log.e(TAG, "Starting the camera failed", exc)
             }
 
         }, ContextCompat.getMainExecutor(this))
@@ -205,7 +206,7 @@ class MainActivity : AppCompatActivity() {
             if (allPermissionsGranted()) {
                 startCamera()
             } else {
-                Toast.makeText(this, "Permissions not granted.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.permissions_not_granted, Toast.LENGTH_SHORT).show()
                 finish()
             }
         }

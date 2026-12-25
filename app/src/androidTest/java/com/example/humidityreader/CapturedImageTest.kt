@@ -67,6 +67,26 @@ class CapturedImageTest {
     }
 
     @Test
+    fun upsideDownPhoto_isTurnedUpright() {
+        writePhoto(ExifInterface.ORIENTATION_ROTATE_180)
+        val bitmap = load()!!
+
+        assertEquals(1000 to 500, bitmap.width to bitmap.height)
+        assertLight(bitmap, 100, 250)
+        assertDark(bitmap, 900, 250)
+    }
+
+    @Test
+    fun photoRotated270_isTurnedUpright() {
+        writePhoto(ExifInterface.ORIENTATION_ROTATE_270)
+        val bitmap = load()!!
+
+        assertEquals(500 to 1000, bitmap.width to bitmap.height)
+        assertLight(bitmap, 250, 100)
+        assertDark(bitmap, 250, 900)
+    }
+
+    @Test
     fun undecodablePhoto_returnsNull() {
         file.writeText("not an image")
 

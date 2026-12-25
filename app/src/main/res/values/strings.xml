@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">humidity reader</string>
     <string name="instruction">centre sensor in box</string>
+    <string name="permissions_not_granted">Permissions not granted.</string>
     <string name="result_safe">SAFE</string>
     <string name="result_unsafe">UNSAFE</string>
 </resources>
