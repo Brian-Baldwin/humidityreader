@@ -39,6 +39,14 @@ class SensorAnalyzerTest {
     }
 
     @Test
+    fun percent_neverShowsTheLimitForAnUnsafeReading() {
+        assertEquals(40, SensorReading(0, 0.4).percent)
+        assertEquals(41, SensorReading(0, 0.401).percent)
+        assertEquals(0, SensorReading(null, 0.0).percent)
+        assertEquals(100, SensorReading(0, 1.0).percent)
+    }
+
+    @Test
     fun gapsInDarkArea_areSpanned() {
         val reading = SensorAnalyzer.analyze(region) { _, y ->
             if (y == 120 || y == 180) BLACK else WHITE

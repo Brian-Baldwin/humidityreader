@@ -1,7 +1,18 @@
 <resources>
     <string name="app_name">humidity reader</string>
-    <string name="instruction">centre sensor in box</string>
+    <string name="instruction">Centre sensor in box</string>
     <string name="permissions_not_granted">Permissions not granted.</string>
+    <string name="capture_failed">Couldn\'t read the photo. Try again.</string>
+    <string name="no_photo_viewer">No app available to open the photo.</string>
     <string name="result_safe">SAFE</string>
     <string name="result_unsafe">UNSAFE</string>
+    <string name="result_detail">Dark area %1$d%% of guide</string>
+    <string name="scan_again">Scan again</string>
+    <string name="take_photo">Take photo</string>
+    <string name="processing">Reading sensor</string>
+    <string name="torch">Torch</string>
+    <string name="open_last_photo">Open last photo</string>
+    <string name="captured_photo">Captured photo</string>
+    <string name="zoom_label" translatable="false">%1$s×</string>
+    <string name="zoom_description">Zoom %1$s times</string>
 </resources>

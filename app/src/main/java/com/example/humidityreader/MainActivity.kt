@@ -1,42 +1,68 @@
 package com.example.humidityreader
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Log
+import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.AspectRatio
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
-import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.children
+import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import com.example.humidityreader.databinding.ActivityMainBinding
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var viewBinding: ActivityMainBinding
+    private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
+    private var lastPhoto: Uri? = null
+
+    private val backToPreview = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = showPreview()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val transparentBars = SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(transparentBars, transparentBars)
         viewBinding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(viewBinding.root)
+        keepClearOfSystemBars()
+        // The XML attribute for this only works from API 31.
+        viewBinding.viewfinderCard.clipToOutline = true
 
         if (allPermissionsGranted()) {
             startCamera()
@@ -49,28 +75,51 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewBinding.imageCaptureButton.setOnClickListener { takePhoto() }
-        viewBinding.ibClose.setOnClickListener { showPreview() }
+        viewBinding.scanAgainButton.setOnClickListener { showPreview() }
+        viewBinding.torchButton.setOnClickListener { setTorch(!it.isSelected) }
+        viewBinding.lastPhoto.setOnClickListener { openLastPhoto() }
+        onBackPressedDispatcher.addCallback(this, backToPreview)
+    }
+
+    private fun keepClearOfSystemBars() {
+        ViewCompat.setOnApplyWindowInsetsListener(viewBinding.main) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.updatePadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
     }
 
     private fun showPreview() {
-        setCaptureVisible(false)
-        viewBinding.resultText.isVisible = false
+        setResultVisible(false)
         viewBinding.heightIndicatorLine.isVisible = false
-        viewBinding.main.background = null
+        viewBinding.ivCapture.setImageDrawable(null)
+        camera?.cameraControl?.enableTorch(viewBinding.torchButton.isSelected)
     }
 
-    /** Switches between the captured photo and the live camera preview. */
-    private fun setCaptureVisible(visible: Boolean) {
+    /** Switches between the result and the live camera preview. */
+    private fun setResultVisible(visible: Boolean) {
         viewBinding.ivCapture.isVisible = visible
-        viewBinding.ibClose.isVisible = visible
+        viewBinding.resultOutline.isVisible = visible
         viewBinding.viewFinder.isVisible = !visible
-        viewBinding.imageCaptureButton.isVisible = !visible
-        // Also applies to every view in the group, including heightIndicatorLine.
-        viewBinding.previewOverlay.isVisible = !visible
+        viewBinding.guideOverlay.isVisible = !visible
+        viewBinding.instructionText.isVisible = !visible
+        viewBinding.zoomOptions.isInvisible = visible || viewBinding.zoomOptions.childCount == 0
+        // Invisible rather than gone, so that the viewfinder keeps its size.
+        viewBinding.resultPanel.isInvisible = !visible
+        viewBinding.cameraControls.isInvisible = visible
+        backToPreview.isEnabled = visible
+    }
+
+    private fun setBusy(busy: Boolean) {
+        viewBinding.imageCaptureButton.isEnabled = !busy
+        viewBinding.captureProgress.isVisible = busy
     }
 
     private fun takePhoto() {
         val imageCapture = imageCapture ?: return
+        setBusy(true)
 
         val name = SimpleDateFormat(FILENAME_FORMAT, Locale.US)
             .format(System.currentTimeMillis())
@@ -90,60 +139,137 @@ class MainActivity : AppCompatActivity() {
 
         imageCapture.takePicture(
             outputOptions,
-            ContextCompat.getMainExecutor(this),
+            analysisExecutor,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onError(exc: ImageCaptureException) {
                     Log.e(TAG, "Photo capture failed: ${exc.message}", exc)
+                    finishCapture(null)
                 }
 
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    output.savedUri?.let(::showCapture)
+                    finishCapture(output.savedUri?.let(::analyzeCapture))
                 }
             }
         )
     }
 
-    @VisibleForTesting
-    internal fun showCapture(uri: Uri) {
-        viewBinding.ivCapture.setImageURI(uri)
-        setCaptureVisible(true)
-
-        val bitmap = contentResolver.loadBitmapForAnalysis(uri) ?: return
-        val guide = sensorGuide()
-        val transform = FitCenterTransform(
-            viewBinding.root.width, viewBinding.root.height, bitmap.width, bitmap.height
-        )
-        val reading = SensorAnalyzer.analyze(guide.toScanRegion(transform), bitmap::getPixel)
-
-        showReading(reading.isSafe)
-        showHeightIndicator(guide, reading.darkTopRow?.let(transform::toViewY))
+    /** Can be called from any thread. A null [capture] means that taking or reading it failed. */
+    private fun finishCapture(capture: Capture?) = runOnUiThread {
+        if (isDestroyed) return@runOnUiThread
+        setBusy(false)
+        if (capture != null) {
+            showCapture(capture)
+        } else {
+            Toast.makeText(this, R.string.capture_failed, Toast.LENGTH_LONG).show()
+        }
     }
 
-    private fun showReading(isSafe: Boolean) {
-        val statusColor = if (isSafe) Color.GREEN else Color.RED
+    internal class Capture(val uri: Uri, val bitmap: Bitmap, val reading: SensorReading)
 
-        viewBinding.main.background = GradientDrawable().apply {
-            setStroke((viewBinding.root.width * SURROUND_WIDTH_FRACTION).toInt(), statusColor)
-            setColor(Color.TRANSPARENT)
+    /** Returns null if the photo cannot be read. */
+    @VisibleForTesting
+    internal fun analyzeCapture(uri: Uri): Capture? = try {
+        contentResolver.loadBitmapForAnalysis(uri)?.let { bitmap ->
+            // The photo and the viewfinder have the same shape, so the guide covers the same area.
+            val region = scanRegionFor(bitmap.width, bitmap.height)
+            Capture(uri, bitmap, SensorAnalyzer.analyze(region, bitmap::getPixel))
         }
-        viewBinding.resultText.apply {
-            setText(if (isSafe) R.string.result_safe else R.string.result_unsafe)
-            setTextColor(statusColor)
-            isVisible = true
+    } catch (exc: Exception) {
+        Log.e(TAG, "Reading the photo failed", exc)
+        null
+    }
+
+    @VisibleForTesting
+    internal fun showCapture(capture: Capture) {
+        camera?.cameraControl?.enableTorch(false)
+        lastPhoto = capture.uri
+        viewBinding.lastPhoto.setImageBitmap(capture.bitmap)
+        viewBinding.lastPhoto.isEnabled = true
+        viewBinding.ivCapture.setImageURI(capture.uri)
+
+        setResultVisible(true)
+        showReading(capture)
+    }
+
+    private fun showReading(capture: Capture) {
+        val reading = capture.reading
+        val statusColor = getColor(if (reading.isSafe) R.color.safe else R.color.unsafe)
+
+        viewBinding.resultOutline.background = GradientDrawable().apply {
+            setStroke(resources.getDimensionPixelSize(R.dimen.result_outline), statusColor)
+            cornerRadius = resources.getDimension(R.dimen.viewfinder_corner)
         }
+        viewBinding.resultIcon.setImageResource(if (reading.isSafe) R.drawable.ic_safe else R.drawable.ic_unsafe)
+        viewBinding.resultIcon.imageTintList = ColorStateList.valueOf(statusColor)
+        viewBinding.resultText.setText(if (reading.isSafe) R.string.result_safe else R.string.result_unsafe)
+        viewBinding.resultText.setTextColor(statusColor)
+        viewBinding.resultDetail.text = getString(R.string.result_detail, reading.percent)
+
+        val card = viewBinding.viewfinderCard
+        val guide = SensorGuide.centeredIn(card.width, card.height)
+        val markerY = reading.darkTopRow?.let { row ->
+            imageRowToViewY(row, card.width, card.height, capture.bitmap.width, capture.bitmap.height)
+        }
+        showHeightIndicator(guide, markerY, statusColor)
     }
 
     /** Marks the top of the dark area at [viewY], or hides the marker if there is none. */
-    private fun showHeightIndicator(guide: SensorGuide, viewY: Float?) {
+    private fun showHeightIndicator(guide: SensorGuide, viewY: Float?, color: Int) {
         viewBinding.heightIndicatorLine.apply {
             isVisible = viewY != null
-            if (viewY != null) y = viewY
+            if (viewY == null) return
             updateLayoutParams { width = (guide.right - guide.left).toInt() }
-            x = guide.left
+            translationX = guide.left
+            translationY = viewY - layoutParams.height / 2f
+            backgroundTintList = ColorStateList.valueOf(color)
         }
     }
 
-    private fun sensorGuide() = viewBinding.borderView.run { SensorGuide(left, top, width, height) }
+    private fun openLastPhoto() {
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(lastPhoto ?: return, "image/jpeg")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.no_photo_viewer, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun setTorch(on: Boolean) {
+        viewBinding.torchButton.isSelected = on
+        camera?.cameraControl?.enableTorch(on)
+    }
+
+    /** Offers only the controls that the camera supports. */
+    @VisibleForTesting
+    internal fun showCameraControls(hasTorch: Boolean, minZoom: Float, maxZoom: Float) {
+        viewBinding.torchButton.isInvisible = !hasTorch
+
+        val options = zoomOptions(minZoom, maxZoom)
+        viewBinding.zoomOptions.removeAllViews()
+        // A single option leaves nothing to choose.
+        if (options.size > 1) options.forEach(::addZoomOption)
+        viewBinding.zoomOptions.isInvisible =
+            viewBinding.zoomOptions.childCount == 0 || backToPreview.isEnabled
+    }
+
+    private fun addZoomOption(ratio: Float) {
+        val parent = viewBinding.zoomOptions
+        val number = if (ratio % 1f == 0f) ratio.toInt().toString() else ratio.toString()
+        val option = layoutInflater.inflate(R.layout.zoom_option, parent, false) as TextView
+        option.text = getString(R.string.zoom_label, number)
+        option.contentDescription = getString(R.string.zoom_description, number)
+        option.tag = ratio
+        option.isSelected = ratio == 1f
+        option.setOnClickListener { setZoom(ratio) }
+        parent.addView(option)
+    }
+
+    private fun setZoom(ratio: Float) {
+        viewBinding.zoomOptions.children.forEach { it.isSelected = it.tag == ratio }
+        camera?.cameraControl?.setZoomRatio(ratio)
+    }
 
     private fun allPermissionsGranted() = REQUIRED_PERMISSIONS.all {
         ContextCompat.checkSelfPermission(
@@ -155,45 +281,49 @@ class MainActivity : AppCompatActivity() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
 
         cameraProviderFuture.addListener({
-            val preview = Preview.Builder()
-                .setTargetAspectRatio(AspectRatio.RATIO_16_9)
-                .build()
-                .also {
-                    it.setSurfaceProvider(viewBinding.viewFinder.surfaceProvider)
+            // The view port below is only known once the viewfinder has been laid out.
+            viewBinding.viewFinder.post {
+                try {
+                    bindCamera(cameraProviderFuture.get())
+                } catch (exc: Exception) {
+                    Log.e(TAG, "Starting the camera failed", exc)
                 }
-
-            imageCapture = ImageCapture.Builder()
-                .setTargetAspectRatio(AspectRatio.RATIO_16_9)
-                .build()
-
-            val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
-            try {
-                val cameraProvider = cameraProviderFuture.get()
-                cameraProvider.unbindAll()
-                val camera = cameraProvider.bindToLifecycle(
-                    this, cameraSelector, preview, imageCapture
-                )
-
-                viewBinding.borderView.post {
-                    val guide = sensorGuide()
-                    val factory = SurfaceOrientedMeteringPointFactory(
-                        viewBinding.viewFinder.width.toFloat(),
-                        viewBinding.viewFinder.height.toFloat()
-                    )
-                    val point = factory.createPoint(guide.centerX, guide.centerY)
-
-                    val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AWB)
-                        .build()
-
-                    camera.cameraControl.startFocusAndMetering(action)
-                }
-
-            } catch (exc: Exception) {
-                Log.e(TAG, "Starting the camera failed", exc)
             }
-
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun bindCamera(cameraProvider: ProcessCameraProvider) {
+        val viewFinder = viewBinding.viewFinder
+        val preview = Preview.Builder()
+            .setTargetAspectRatio(AspectRatio.RATIO_16_9)
+            .build()
+            .also { it.setSurfaceProvider(viewFinder.surfaceProvider) }
+        val imageCapture = ImageCapture.Builder()
+            .setTargetAspectRatio(AspectRatio.RATIO_16_9)
+            .build()
+
+        // The shared view port crops the photo to exactly what the viewfinder shows.
+        val useCases = UseCaseGroup.Builder()
+            .addUseCase(preview)
+            .addUseCase(imageCapture)
+            .apply { viewFinder.viewPort?.let(::setViewPort) }
+            .build()
+
+        cameraProvider.unbindAll()
+        val camera = cameraProvider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, useCases)
+        this.camera = camera
+        this.imageCapture = imageCapture
+
+        val zoom = camera.cameraInfo.zoomState.value
+        showCameraControls(
+            camera.cameraInfo.hasFlashUnit(), zoom?.minZoomRatio ?: 1f, zoom?.maxZoomRatio ?: 1f
+        )
+
+        val guide = SensorGuide.centeredIn(viewFinder.width, viewFinder.height)
+        val point = viewFinder.meteringPointFactory.createPoint(guide.centerX, guide.centerY)
+        camera.cameraControl.startFocusAndMetering(
+            FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AWB).build()
+        )
     }
 
     override fun onRequestPermissionsResult(
@@ -212,11 +342,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // The camera resets both when it closes, so keep the buttons in step.
+        setTorch(false)
+        setZoom(1f)
+    }
+
     companion object {
         private const val TAG = "CameraXApp"
         private const val FILENAME_FORMAT = "yyyy-MM-dd-HH-mm-ss-SSS"
-        private const val SURROUND_WIDTH_FRACTION = 0.1f
         private const val REQUEST_CODE_PERMISSIONS = 10
+
+        /** Shared and never shut down, as a capture can finish after its activity is gone. */
+        private val analysisExecutor = Executors.newSingleThreadExecutor()
         private val REQUIRED_PERMISSIONS = arrayOf(Manifest.permission.CAMERA)
     }
 }
