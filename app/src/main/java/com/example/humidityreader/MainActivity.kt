@@ -29,15 +29,18 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
+import androidx.core.view.doOnLayout
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
+import androidx.lifecycle.Lifecycle
 import com.example.humidityreader.databinding.ActivityMainBinding
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -63,6 +66,8 @@ class MainActivity : AppCompatActivity() {
         keepClearOfSystemBars()
         // The XML attribute for this only works from API 31.
         viewBinding.viewfinderCard.clipToOutline = true
+        // Reserves room for the longest text, so that showing a result never resizes the card.
+        viewBinding.resultDetail.text = getString(R.string.result_detail, 100)
 
         if (allPermissionsGranted()) {
             startCamera()
@@ -159,18 +164,22 @@ class MainActivity : AppCompatActivity() {
         setBusy(false)
         if (capture != null) {
             showCapture(capture)
-        } else {
+        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            // Leaving the app also ends a capture, but needs no message.
             Toast.makeText(this, R.string.capture_failed, Toast.LENGTH_LONG).show()
         }
     }
 
     internal class Capture(val uri: Uri, val bitmap: Bitmap, val reading: SensorReading)
 
-    /** Returns null if the photo cannot be read. */
+    /** Returns null if the photo cannot be read, or does not have the shape of the viewfinder. */
     @VisibleForTesting
     internal fun analyzeCapture(uri: Uri): Capture? = try {
-        contentResolver.loadBitmapForAnalysis(uri)?.let { bitmap ->
-            // The photo and the viewfinder have the same shape, so the guide covers the same area.
+        val bitmap = contentResolver.loadBitmapForAnalysis(uri)
+        if (bitmap == null || !hasViewfinderShape(bitmap.width, bitmap.height)) {
+            Log.e(TAG, "Unusable photo: ${bitmap?.width}x${bitmap?.height}")
+            null
+        } else {
             val region = scanRegionFor(bitmap.width, bitmap.height)
             Capture(uri, bitmap, SensorAnalyzer.analyze(region, bitmap::getPixel))
         }
@@ -282,7 +291,7 @@ class MainActivity : AppCompatActivity() {
 
         cameraProviderFuture.addListener({
             // The view port below is only known once the viewfinder has been laid out.
-            viewBinding.viewFinder.post {
+            viewBinding.viewFinder.doOnLayout {
                 try {
                     bindCamera(cameraProviderFuture.get())
                 } catch (exc: Exception) {
@@ -302,11 +311,13 @@ class MainActivity : AppCompatActivity() {
             .setTargetAspectRatio(AspectRatio.RATIO_16_9)
             .build()
 
-        // The shared view port crops the photo to exactly what the viewfinder shows.
+        // The shared view port crops the photo to exactly what the viewfinder shows. Without it the
+        // guide could cover a different area of the photo, so do not start the camera at all.
+        val viewPort = checkNotNull(viewFinder.viewPort) { "Viewfinder is not ready" }
         val useCases = UseCaseGroup.Builder()
             .addUseCase(preview)
             .addUseCase(imageCapture)
-            .apply { viewFinder.viewPort?.let(::setViewPort) }
+            .setViewPort(viewPort)
             .build()
 
         cameraProvider.unbindAll()
@@ -319,6 +330,14 @@ class MainActivity : AppCompatActivity() {
             camera.cameraInfo.hasFlashUnit(), zoom?.minZoomRatio ?: 1f, zoom?.maxZoomRatio ?: 1f
         )
 
+        // Metering points are only valid once the preview is streaming.
+        viewFinder.previewStreamState.observe(this) { state ->
+            if (state == PreviewView.StreamState.STREAMING) meterWhiteBalance(camera)
+        }
+    }
+
+    private fun meterWhiteBalance(camera: Camera) {
+        val viewFinder = viewBinding.viewFinder
         val guide = SensorGuide.centeredIn(viewFinder.width, viewFinder.height)
         val point = viewFinder.meteringPointFactory.createPoint(guide.centerX, guide.centerY)
         camera.cameraControl.startFocusAndMetering(

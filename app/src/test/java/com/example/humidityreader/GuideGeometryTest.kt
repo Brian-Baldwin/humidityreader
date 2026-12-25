@@ -1,6 +1,7 @@
 package com.example.humidityreader
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,6 +50,14 @@ class GuideGeometryTest {
         assertEquals(viewfinder.bottom / 1920, photo.bottom / 1000f, 0.002f)
         assertEquals(viewfinder.searchLeft / 1080, photo.left / 562f, 0.002f)
         assertEquals(viewfinder.searchRight / 1080, photo.right / 562f, 0.002f)
+    }
+
+    @Test
+    fun onlyPhotosShapedLikeTheViewfinder_areAccepted() {
+        assertTrue(hasViewfinderShape(1080, 1920))
+        assertTrue(hasViewfinderShape(562, 1000))
+        assertFalse(hasViewfinderShape(750, 1000))
+        assertFalse(hasViewfinderShape(1920, 1080))
     }
 
     @Test

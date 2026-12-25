@@ -1,5 +1,6 @@
 package com.example.humidityreader
 
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
 
@@ -61,6 +62,16 @@ internal fun imageRowToViewY(
 
 /** Inclusive pixel bounds of the area to search for the dark part of the sensor. */
 internal data class ScanRegion(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/**
+ * Whether an image has the 9:16 shape of the viewfinder. If not, the guide would cover a different
+ * area of the image than it did on screen, and the reading would be wrong.
+ */
+internal fun hasViewfinderShape(width: Int, height: Int) =
+    abs(width.toFloat() / height - VIEWFINDER_ASPECT_RATIO) <= ASPECT_RATIO_TOLERANCE
+
+private const val VIEWFINDER_ASPECT_RATIO = 9f / 16f
+private const val ASPECT_RATIO_TOLERANCE = 0.02f
 
 /** The area to search in a photo of the given size, framed with the on-screen guide. */
 internal fun scanRegionFor(imageWidth: Int, imageHeight: Int): ScanRegion {

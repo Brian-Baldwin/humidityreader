@@ -11,7 +11,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.children
 import androidx.core.view.isVisible
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -117,6 +116,23 @@ class MainActivityTest {
     }
 
     @Test
+    fun showingAResult_keepsTheViewfinderSize() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var before = 0
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                before = activity.view(R.id.viewfinder_card).height
+                activity.showPhoto(darkFrom = 0.5f)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertTrue(before > 0)
+                assertEquals(before, activity.view(R.id.viewfinder_card).height)
+            }
+        }
+    }
+
+    @Test
     fun lightPhoto_isSafeWithoutMarker() = withActivity { activity ->
         activity.showPhoto(darkFrom = 1f)
 
@@ -167,23 +183,26 @@ class MainActivityTest {
     }
 
     @Test
-    fun leavingTheApp_resetsZoomAndTorch() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                activity.showCameraControls(hasTorch = true, minZoom = 1f, maxZoom = 8f)
-                (activity.view(R.id.zoom_options) as ViewGroup).getChildAt(1).performClick()
-                activity.view(R.id.torch_button).performClick()
-                assertTrue(activity.view(R.id.torch_button).isSelected)
-            }
+    fun leavingTheApp_resetsZoomAndTorch() = withActivity { activity ->
+        val zoom = activity.view(R.id.zoom_options) as ViewGroup
+        activity.showCameraControls(hasTorch = true, minZoom = 1f, maxZoom = 8f)
+        zoom.getChildAt(1).performClick()
+        activity.view(R.id.torch_button).performClick()
+        assertTrue(activity.view(R.id.torch_button).isSelected)
 
-            scenario.moveToState(Lifecycle.State.CREATED)
+        // Called directly, so that the real camera cannot replace the controls in the meantime.
+        instrumentation.callActivityOnStop(activity)
 
-            scenario.onActivity { activity ->
-                val zoom = activity.view(R.id.zoom_options) as ViewGroup
-                assertEquals(listOf(true, false), zoom.children.map { it.isSelected }.toList())
-                assertFalse(activity.view(R.id.torch_button).isSelected)
-            }
-        }
+        assertEquals(listOf(true, false), zoom.children.map { it.isSelected }.toList())
+        assertFalse(activity.view(R.id.torch_button).isSelected)
+    }
+
+    @Test
+    fun photoWithAnotherShape_givesNoResult() = withActivity { activity ->
+        val bitmap = Bitmap.createBitmap(900, 1200, Bitmap.Config.ARGB_8888)
+        photo.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+        assertNull(activity.analyzeCapture(Uri.fromFile(photo)))
     }
 
     @Test
