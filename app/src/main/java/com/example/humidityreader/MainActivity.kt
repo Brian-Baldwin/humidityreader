@@ -18,6 +18,8 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.AspectRatio
@@ -68,6 +70,7 @@ class MainActivity : AppCompatActivity() {
         viewBinding.viewfinderCard.clipToOutline = true
         // Reserves room for the longest text, so that showing a result never resizes the card.
         viewBinding.resultDetail.text = getString(R.string.result_detail, 100)
+        viewBinding.resultPanel.doOnLayout { it.minimumHeight = it.height }
 
         if (allPermissionsGranted()) {
             startCamera()
@@ -170,7 +173,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    internal class Capture(val uri: Uri, val bitmap: Bitmap, val reading: SensorReading)
+    /** @property reading null if there is no sensor in the photo */
+    internal class Capture(val uri: Uri, val bitmap: Bitmap, val reading: SensorReading?)
 
     /** Returns null if the photo cannot be read, or does not have the shape of the viewfinder. */
     @VisibleForTesting
@@ -202,24 +206,45 @@ class MainActivity : AppCompatActivity() {
 
     private fun showReading(capture: Capture) {
         val reading = capture.reading
-        val statusColor = getColor(if (reading.isSafe) R.color.safe else R.color.unsafe)
-
-        viewBinding.resultOutline.background = GradientDrawable().apply {
-            setStroke(resources.getDimensionPixelSize(R.dimen.result_outline), statusColor)
-            cornerRadius = resources.getDimension(R.dimen.viewfinder_corner)
+        val color: Int
+        when {
+            reading == null -> {
+                color = getColor(R.color.no_sensor)
+                showVerdict(R.string.result_no_sensor, R.drawable.ic_no_sensor, color)
+                viewBinding.resultDetail.setText(R.string.result_no_sensor_detail)
+            }
+            reading.isSafe -> {
+                color = getColor(R.color.safe)
+                showVerdict(R.string.result_safe, R.drawable.ic_safe, color)
+            }
+            else -> {
+                color = getColor(R.color.unsafe)
+                showVerdict(R.string.result_unsafe, R.drawable.ic_unsafe, color)
+            }
         }
-        viewBinding.resultIcon.setImageResource(if (reading.isSafe) R.drawable.ic_safe else R.drawable.ic_unsafe)
-        viewBinding.resultIcon.imageTintList = ColorStateList.valueOf(statusColor)
-        viewBinding.resultText.setText(if (reading.isSafe) R.string.result_safe else R.string.result_unsafe)
-        viewBinding.resultText.setTextColor(statusColor)
-        viewBinding.resultDetail.text = getString(R.string.result_detail, reading.percent)
+        if (reading != null) {
+            viewBinding.resultDetail.text = getString(R.string.result_detail, reading.percent)
+        }
 
         val card = viewBinding.viewfinderCard
         val guide = SensorGuide.centeredIn(card.width, card.height)
-        val markerY = reading.darkTopRow?.let { row ->
-            imageRowToViewY(row, card.width, card.height, capture.bitmap.width, capture.bitmap.height)
+        val markerY = reading?.let {
+            imageRowToViewY(
+                it.darkTopRow, card.width, card.height, capture.bitmap.width, capture.bitmap.height
+            )
         }
-        showHeightIndicator(guide, markerY, statusColor)
+        showHeightIndicator(guide, markerY, color)
+    }
+
+    private fun showVerdict(@StringRes text: Int, @DrawableRes icon: Int, color: Int) {
+        viewBinding.resultOutline.background = GradientDrawable().apply {
+            setStroke(resources.getDimensionPixelSize(R.dimen.result_outline), color)
+            cornerRadius = resources.getDimension(R.dimen.viewfinder_corner)
+        }
+        viewBinding.resultIcon.setImageResource(icon)
+        viewBinding.resultIcon.imageTintList = ColorStateList.valueOf(color)
+        viewBinding.resultText.setText(text)
+        viewBinding.resultText.setTextColor(color)
     }
 
     /** Marks the top of the dark area at [viewY], or hides the marker if there is none. */

@@ -7,6 +7,8 @@
     <string name="result_safe">SAFE</string>
     <string name="result_unsafe">UNSAFE</string>
     <string name="result_detail">Dark area %1$d%% of guide</string>
+    <string name="result_no_sensor">NO\u00A0SENSOR</string>
+    <string name="result_no_sensor_detail">Centre it in the box</string>
     <string name="scan_again">Scan again</string>
     <string name="take_photo">Take photo</string>
     <string name="processing">Reading sensor</string>

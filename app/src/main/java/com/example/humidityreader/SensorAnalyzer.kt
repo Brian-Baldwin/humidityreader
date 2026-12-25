@@ -85,10 +85,10 @@ internal fun scanRegionFor(imageWidth: Int, imageHeight: Int): ScanRegion {
 }
 
 /**
- * @property darkTopRow image row where the dark area starts, or null if none was found
+ * @property darkTopRow image row where the dark area starts
  * @property relativeHeight height of the dark area as a fraction (0..1) of the guide height
  */
-internal data class SensorReading(val darkTopRow: Int?, val relativeHeight: Double) {
+internal data class SensorReading(val darkTopRow: Int, val relativeHeight: Double) {
     val isSafe get() = relativeHeight <= MAX_SAFE_RELATIVE_HEIGHT
 
     /** Rounded up, so that a reading just over the limit is not shown as being on it. */
@@ -105,14 +105,18 @@ internal object SensorAnalyzer {
     private const val DARK_LUMINANCE_THRESHOLD = 60.0
     private const val MIN_DARK_ROW_FRACTION = 0.1
 
-    /** @param pixelAt returns the ARGB colour of the pixel at (x, y) */
-    fun analyze(region: ScanRegion, pixelAt: (x: Int, y: Int) -> Int): SensorReading {
+    /**
+     * Returns null if there is no dark area. A sensor always has one, so then none is in view.
+     *
+     * @param pixelAt returns the ARGB colour of the pixel at (x, y)
+     */
+    fun analyze(region: ScanRegion, pixelAt: (x: Int, y: Int) -> Int): SensorReading? {
         val columns = region.left..region.right
         val minDarkPixels = columns.count() * MIN_DARK_ROW_FRACTION
         fun isDarkRow(y: Int) = columns.count { x -> luminance(pixelAt(x, y)) < DARK_LUMINANCE_THRESHOLD } > minDarkPixels
 
         val rows = region.top..region.bottom
-        val firstDarkRow = rows.firstOrNull(::isDarkRow) ?: return SensorReading(null, 0.0)
+        val firstDarkRow = rows.firstOrNull(::isDarkRow) ?: return null
         val lastDarkRow = rows.reversed().first(::isDarkRow)
 
         val guideHeight = region.bottom - region.top

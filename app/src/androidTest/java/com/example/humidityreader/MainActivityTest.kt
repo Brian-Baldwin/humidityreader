@@ -80,7 +80,7 @@ class MainActivityTest {
         assertFalse(isVisible(R.id.height_indicator_line))
     }
 
-    private fun MainActivity.assertResultShown(text: String, percent: Int, color: Int) {
+    private fun MainActivity.assertResultShown(text: String, detail: String, color: Int) {
         assertFalse(isVisible(R.id.viewFinder))
         assertFalse(isVisible(R.id.guide_overlay))
         assertFalse(isVisible(R.id.camera_controls))
@@ -88,7 +88,7 @@ class MainActivityTest {
         assertTrue(isVisible(R.id.result_panel))
         assertTrue(isVisible(R.id.result_outline))
         assertEquals(text, text(R.id.result_text))
-        assertEquals(getString(R.string.result_detail, percent), text(R.id.result_detail))
+        assertEquals(detail, text(R.id.result_detail))
         assertEquals(getColor(color), (view(R.id.result_text) as TextView).currentTextColor)
     }
 
@@ -106,7 +106,7 @@ class MainActivityTest {
         // The guide is centred, so its middle is the middle of the photo.
         activity.showPhoto(darkFrom = 0.5f)
 
-        activity.assertResultShown("UNSAFE", 50, R.color.unsafe)
+        activity.assertResultShown("UNSAFE", "Dark area 50% of guide", R.color.unsafe)
         val marker = activity.view(R.id.height_indicator_line)
         val card = activity.view(R.id.viewfinder_card)
         assertTrue(marker.isVisible)
@@ -116,27 +116,55 @@ class MainActivityTest {
     }
 
     @Test
-    fun showingAResult_keepsTheViewfinderSize() {
+    fun showingResults_neverResizesTheViewfinder() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            var before = 0
-            instrumentation.waitForIdleSync()
-            scenario.onActivity { activity ->
-                before = activity.view(R.id.viewfinder_card).height
-                activity.showPhoto(darkFrom = 0.5f)
+            fun cardBounds(): List<Int> {
+                instrumentation.waitForIdleSync()
+                lateinit var bounds: List<Int>
+                scenario.onActivity {
+                    val card = it.view(R.id.viewfinder_card)
+                    bounds = listOf(card.left, card.top, card.right, card.bottom)
+                }
+                return bounds
             }
-            instrumentation.waitForIdleSync()
-            scenario.onActivity { activity ->
-                assertTrue(before > 0)
-                assertEquals(before, activity.view(R.id.viewfinder_card).height)
+
+            val before = cardBounds()
+            assertTrue(before[3] > before[1])
+            // Results with texts of different lengths, one after the other.
+            for (darkFrom in listOf(0.5f, 1f, 0.5f)) {
+                scenario.onActivity { it.showPhoto(darkFrom) }
+                assertEquals(before, cardBounds())
+                scenario.onActivity { it.view(R.id.scan_again_button).performClick() }
+                assertEquals(before, cardBounds())
             }
         }
     }
 
     @Test
-    fun lightPhoto_isSafeWithoutMarker() = withActivity { activity ->
+    fun smallDarkArea_isSafeWithMarker() = withActivity { activity ->
+        val guide = SensorGuide.centeredIn(900, 1600)
+        activity.showPhoto(darkFrom = (guide.bottom - 0.2f * (guide.bottom - guide.top)) / 1600)
+
+        activity.assertResultShown("SAFE", "Dark area 20% of guide", R.color.safe)
+        assertTrue(activity.isVisible(R.id.height_indicator_line))
+    }
+
+    @Test
+    fun photoWithoutDarkArea_hasNoSensor() = withActivity { activity ->
         activity.showPhoto(darkFrom = 1f)
 
-        activity.assertResultShown("SAFE", 0, R.color.safe)
+        activity.assertResultShown("NO\u00A0SENSOR", "Centre it in the box", R.color.no_sensor)
+        assertFalse(activity.isVisible(R.id.height_indicator_line))
+    }
+
+    @Test
+    fun noSensor_isNotLeftOverFromAnEarlierResult() = withActivity { activity ->
+        activity.showPhoto(darkFrom = 0.5f)
+        activity.view(R.id.scan_again_button).performClick()
+
+        activity.showPhoto(darkFrom = 1f)
+
+        activity.assertResultShown("NO\u00A0SENSOR", "Centre it in the box", R.color.no_sensor)
         assertFalse(activity.isVisible(R.id.height_indicator_line))
     }
 

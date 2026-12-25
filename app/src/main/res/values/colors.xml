@@ -9,5 +9,6 @@
     <color name="accent">#FFFFFFFF</color>
     <color name="on_accent">#FF1F1F1F</color>
     <color name="safe">#FF6DD58C</color>
+    <color name="no_sensor">#FFFFD54F</color>
     <color name="unsafe">#FFFF8A80</color>
 </resources>
