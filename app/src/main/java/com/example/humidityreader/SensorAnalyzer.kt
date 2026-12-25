@@ -106,10 +106,10 @@ internal object SensorAnalyzer {
     private const val MIN_DARK_ROW_FRACTION = 0.1
 
     /**
-     * Smallest dark area, relative to the guide, that is taken for a sensor. Anything smaller is
-     * more likely a speck, a thin line or a shadow.
+     * Smallest dark area, relative to the guide, that is taken for a sensor. Real sensors do not go
+     * below this, so anything smaller is something else, such as a speck, a line or a shadow.
      */
-    private const val MIN_SENSOR_RELATIVE_HEIGHT = 0.05
+    private const val MIN_SENSOR_RELATIVE_HEIGHT = 0.2
 
     /**
      * Returns null if there is no dark area of a meaningful size. A sensor always has one, so then

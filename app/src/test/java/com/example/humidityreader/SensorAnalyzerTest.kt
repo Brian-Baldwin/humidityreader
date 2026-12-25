@@ -62,10 +62,10 @@ class SensorAnalyzerTest {
     @Test
     fun darkness_usesWeightedLuminance() {
         // Luminance: 59 and 61 grey, then pure blue (29) and pure red (76).
-        assertEquals(150, analyzeRows(150..160, 0xFF3B3B3B.toInt())!!.darkTopRow)
-        assertNull(analyzeRows(150..160, 0xFF3D3D3D.toInt()))
-        assertEquals(150, analyzeRows(150..160, 0xFF0000FF.toInt())!!.darkTopRow)
-        assertNull(analyzeRows(150..160, 0xFFFF0000.toInt()))
+        assertEquals(150, analyzeRows(150..180, 0xFF3B3B3B.toInt())!!.darkTopRow)
+        assertNull(analyzeRows(150..180, 0xFF3D3D3D.toInt()))
+        assertEquals(150, analyzeRows(150..180, 0xFF0000FF.toInt())!!.darkTopRow)
+        assertNull(analyzeRows(150..180, 0xFFFF0000.toInt()))
     }
 
     @Test
@@ -81,10 +81,10 @@ class SensorAnalyzerTest {
         assertNull(SensorAnalyzer.analyze(ScanRegion(0, 5, 9, 5)) { _, _ -> BLACK })
 
     @Test
-    fun speckOrThinLine_isNotASensor() {
+    fun darkAreaBelowTwentyPercent_isNotASensor() {
         assertNull(analyzeRows(150..150))
-        assertNull(analyzeRows(150..154))
-        assertEquals(5, analyzeRows(150..155)!!.percent)
+        assertNull(analyzeRows(150..169))
+        assertEquals(20, analyzeRows(150..170)!!.percent)
     }
 
     private companion object {

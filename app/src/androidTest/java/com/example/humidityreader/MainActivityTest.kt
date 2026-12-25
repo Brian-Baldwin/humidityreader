@@ -171,15 +171,24 @@ class MainActivityTest {
     @Test
     fun smallDarkArea_isSafeWithMarker() = withActivity { activity ->
         val guide = SensorGuide.centeredIn(900, 1600)
-        activity.showPhoto(darkFrom = (guide.bottom - 0.2f * (guide.bottom - guide.top)) / 1600)
+        activity.showPhoto(darkFrom = (guide.bottom - 0.3f * (guide.bottom - guide.top)) / 1600)
 
-        activity.assertResultShown("SAFE", "Dark area 20% of guide", R.color.safe)
+        activity.assertResultShown("SAFE", "Dark area 30% of guide", R.color.safe)
         assertTrue(activity.isVisible(R.id.height_indicator_line))
     }
 
     @Test
     fun photoWithoutDarkArea_hasNoSensor() = withActivity { activity ->
         activity.showPhoto(darkFrom = 1f)
+
+        activity.assertResultShown("NO\u00A0SENSOR", "Centre it in the box", R.color.no_sensor)
+        assertFalse(activity.isVisible(R.id.height_indicator_line))
+    }
+
+    @Test
+    fun darkAreaTooSmallForASensor_hasNoSensor() = withActivity { activity ->
+        val guide = SensorGuide.centeredIn(900, 1600)
+        activity.showPhoto(darkFrom = (guide.bottom - 0.1f * (guide.bottom - guide.top)) / 1600)
 
         activity.assertResultShown("NO\u00A0SENSOR", "Centre it in the box", R.color.no_sensor)
         assertFalse(activity.isVisible(R.id.height_indicator_line))
