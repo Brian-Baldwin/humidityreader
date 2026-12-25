@@ -77,11 +77,14 @@ class SensorAnalyzerTest {
     }
 
     @Test
-    fun emptyGuide_doesNotDivideByZero() {
-        val reading = SensorAnalyzer.analyze(ScanRegion(0, 5, 9, 5)) { _, _ -> BLACK }!!
+    fun emptyGuide_givesNoReading() =
+        assertNull(SensorAnalyzer.analyze(ScanRegion(0, 5, 9, 5)) { _, _ -> BLACK })
 
-        assertEquals(5, reading.darkTopRow)
-        assertEquals(0.0, reading.relativeHeight, 0.0)
+    @Test
+    fun speckOrThinLine_isNotASensor() {
+        assertNull(analyzeRows(150..150))
+        assertNull(analyzeRows(150..154))
+        assertEquals(5, analyzeRows(150..155)!!.percent)
     }
 
     private companion object {

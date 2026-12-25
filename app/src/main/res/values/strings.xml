@@ -2,6 +2,7 @@
     <string name="app_name">humidity reader</string>
     <string name="instruction">Centre sensor in box</string>
     <string name="permissions_not_granted">Permissions not granted.</string>
+    <string name="camera_failed">Couldn\'t start the camera. Close the app and try again.</string>
     <string name="capture_failed">Couldn\'t read the photo. Try again.</string>
     <string name="no_photo_viewer">No app available to open the photo.</string>
     <string name="result_safe">SAFE</string>

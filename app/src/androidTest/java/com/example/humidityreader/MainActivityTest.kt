@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.view.children
 import androidx.core.view.isVisible
@@ -90,6 +91,7 @@ class MainActivityTest {
         assertEquals(text, text(R.id.result_text))
         assertEquals(detail, text(R.id.result_detail))
         assertEquals(getColor(color), (view(R.id.result_text) as TextView).currentTextColor)
+        assertEquals(getColor(color), (view(R.id.result_icon) as ImageView).imageTintList?.defaultColor)
     }
 
     @Test
@@ -113,6 +115,32 @@ class MainActivityTest {
         val markerCenter = marker.translationY + marker.layoutParams.height / 2f
         assertEquals(card.height / 2f, markerCenter, card.height * 0.002f)
         assertEquals(SensorGuide.centeredIn(card.width, card.height).left, marker.translationX, 1f)
+    }
+
+    @Test
+    fun marker_isAtTheGuideInRightToLeftLayouts() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                activity.view(R.id.viewfinder_card).layoutDirection = View.LAYOUT_DIRECTION_RTL
+                activity.showPhoto(darkFrom = 0.5f)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                val card = activity.view(R.id.viewfinder_card)
+                val marker = activity.view(R.id.height_indicator_line)
+                val guide = SensorGuide.centeredIn(card.width, card.height)
+                assertEquals(guide.left, marker.x, 1f)
+                assertEquals(guide.right, marker.x + marker.width, 2f)
+            }
+        }
+    }
+
+    @Test
+    fun resultPanel_keepsItsFullHeight() = withActivity { activity ->
+        val panel = activity.view(R.id.result_panel)
+        assertTrue(panel.height > 0)
+        assertEquals(panel.height, panel.minimumHeight)
     }
 
     @Test

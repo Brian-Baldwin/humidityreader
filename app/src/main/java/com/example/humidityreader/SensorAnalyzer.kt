@@ -106,7 +106,14 @@ internal object SensorAnalyzer {
     private const val MIN_DARK_ROW_FRACTION = 0.1
 
     /**
-     * Returns null if there is no dark area. A sensor always has one, so then none is in view.
+     * Smallest dark area, relative to the guide, that is taken for a sensor. Anything smaller is
+     * more likely a speck, a thin line or a shadow.
+     */
+    private const val MIN_SENSOR_RELATIVE_HEIGHT = 0.05
+
+    /**
+     * Returns null if there is no dark area of a meaningful size. A sensor always has one, so then
+     * none is in view.
      *
      * @param pixelAt returns the ARGB colour of the pixel at (x, y)
      */
@@ -120,8 +127,9 @@ internal object SensorAnalyzer {
         val lastDarkRow = rows.reversed().first(::isDarkRow)
 
         val guideHeight = region.bottom - region.top
-        val relativeHeight =
-            if (guideHeight > 0) (lastDarkRow - firstDarkRow).toDouble() / guideHeight else 0.0
+        if (guideHeight <= 0) return null
+        val relativeHeight = (lastDarkRow - firstDarkRow).toDouble() / guideHeight
+        if (relativeHeight < MIN_SENSOR_RELATIVE_HEIGHT) return null
         return SensorReading(firstDarkRow, relativeHeight)
     }
 

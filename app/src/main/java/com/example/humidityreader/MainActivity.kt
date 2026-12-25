@@ -167,9 +167,15 @@ class MainActivity : AppCompatActivity() {
         setBusy(false)
         if (capture != null) {
             showCapture(capture)
-        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            // Leaving the app also ends a capture, but needs no message.
-            Toast.makeText(this, R.string.capture_failed, Toast.LENGTH_LONG).show()
+        } else {
+            showMessage(R.string.capture_failed)
+        }
+    }
+
+    /** Shows a message, unless the user has left: that also ends a capture, but is no failure. */
+    private fun showMessage(@StringRes text: Int) {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -316,11 +322,15 @@ class MainActivity : AppCompatActivity() {
 
         cameraProviderFuture.addListener({
             // The view port below is only known once the viewfinder has been laid out.
-            viewBinding.viewFinder.doOnLayout {
-                try {
-                    bindCamera(cameraProviderFuture.get())
-                } catch (exc: Exception) {
-                    Log.e(TAG, "Starting the camera failed", exc)
+            viewBinding.viewFinder.doOnLayout { viewFinder ->
+                // Posted, as views added during a layout pass may never be measured.
+                viewFinder.post {
+                    try {
+                        bindCamera(cameraProviderFuture.get())
+                    } catch (exc: Exception) {
+                        Log.e(TAG, "Starting the camera failed", exc)
+                        showMessage(R.string.camera_failed)
+                    }
                 }
             }
         }, ContextCompat.getMainExecutor(this))
@@ -366,7 +376,10 @@ class MainActivity : AppCompatActivity() {
         val guide = SensorGuide.centeredIn(viewFinder.width, viewFinder.height)
         val point = viewFinder.meteringPointFactory.createPoint(guide.centerX, guide.centerY)
         camera.cameraControl.startFocusAndMetering(
-            FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AWB).build()
+            // Kept on until the camera closes, so that every photo is metered in the same way.
+            FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AWB)
+                .disableAutoCancel()
+                .build()
         )
     }
 
