@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background">#FF000000</color>
+    <color name="control">#FF2B2D30</color>
+    <color name="control_translucent">#99000000</color>
+    <color name="scrim">#59000000</color>
+    <color name="on_background">#FFFFFFFF</color>
+    <color name="on_background_muted">#FFC4C7C5</color>
+    <color name="accent">#FFFFFFFF</color>
+    <color name="on_accent">#FF1F1F1F</color>
+    <color name="safe">#FF6DD58C</color>
+    <color name="no_sensor">#FFFFD54F</color>
+    <color name="unsafe">#FFFF8A80</color>
+</resources>

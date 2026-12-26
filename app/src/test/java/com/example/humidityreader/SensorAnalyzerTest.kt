@@ -15,17 +15,11 @@ class SensorAnalyzerTest {
         SensorAnalyzer.analyze(region) { _, y -> if (y in darkRows) dark else WHITE }
 
     @Test
-    fun noDarkArea_isSafeWithoutMarker() {
-        val reading = analyzeRows(IntRange.EMPTY)
-
-        assertNull(reading.darkTopRow)
-        assertEquals(0.0, reading.relativeHeight, 0.0)
-        assertTrue(reading.isSafe)
-    }
+    fun noDarkArea_givesNoReading() = assertNull(analyzeRows(IntRange.EMPTY))
 
     @Test
     fun darkArea_isMeasuredRelativeToGuide() {
-        val reading = analyzeRows(130..190)
+        val reading = analyzeRows(130..190)!!
 
         assertEquals(130, reading.darkTopRow)
         assertEquals(0.6, reading.relativeHeight, 1e-9)
@@ -34,15 +28,23 @@ class SensorAnalyzerTest {
 
     @Test
     fun safeLimit_isInclusive() {
-        assertTrue(analyzeRows(160..200).isSafe)
-        assertFalse(analyzeRows(159..200).isSafe)
+        assertTrue(analyzeRows(160..200)!!.isSafe)
+        assertFalse(analyzeRows(159..200)!!.isSafe)
+    }
+
+    @Test
+    fun percent_neverShowsTheLimitForAnUnsafeReading() {
+        assertEquals(40, SensorReading(0, 0.4).percent)
+        assertEquals(41, SensorReading(0, 0.401).percent)
+        assertEquals(0, SensorReading(0, 0.0).percent)
+        assertEquals(100, SensorReading(0, 1.0).percent)
     }
 
     @Test
     fun gapsInDarkArea_areSpanned() {
         val reading = SensorAnalyzer.analyze(region) { _, y ->
             if (y == 120 || y == 180) BLACK else WHITE
-        }
+        }!!
 
         assertEquals(120, reading.darkTopRow)
         assertEquals(0.6, reading.relativeHeight, 1e-9)
@@ -53,17 +55,17 @@ class SensorAnalyzerTest {
         fun analyzeColumns(darkColumns: IntRange) =
             SensorAnalyzer.analyze(region) { x, _ -> if (x in darkColumns) BLACK else WHITE }
 
-        assertNull(analyzeColumns(40..40).darkTopRow)
-        assertEquals(100, analyzeColumns(40..41).darkTopRow)
+        assertNull(analyzeColumns(40..40))
+        assertEquals(100, analyzeColumns(40..41)!!.darkTopRow)
     }
 
     @Test
     fun darkness_usesWeightedLuminance() {
         // Luminance: 59 and 61 grey, then pure blue (29) and pure red (76).
-        assertEquals(150, analyzeRows(150..160, 0xFF3B3B3B.toInt()).darkTopRow)
-        assertNull(analyzeRows(150..160, 0xFF3D3D3D.toInt()).darkTopRow)
-        assertEquals(150, analyzeRows(150..160, 0xFF0000FF.toInt()).darkTopRow)
-        assertNull(analyzeRows(150..160, 0xFFFF0000.toInt()).darkTopRow)
+        assertEquals(150, analyzeRows(150..180, 0xFF3B3B3B.toInt())!!.darkTopRow)
+        assertNull(analyzeRows(150..180, 0xFF3D3D3D.toInt()))
+        assertEquals(150, analyzeRows(150..180, 0xFF0000FF.toInt())!!.darkTopRow)
+        assertNull(analyzeRows(150..180, 0xFFFF0000.toInt()))
     }
 
     @Test
@@ -75,11 +77,14 @@ class SensorAnalyzerTest {
     }
 
     @Test
-    fun emptyGuide_doesNotDivideByZero() {
-        val reading = SensorAnalyzer.analyze(ScanRegion(0, 5, 9, 5)) { _, _ -> BLACK }
+    fun emptyGuide_givesNoReading() =
+        assertNull(SensorAnalyzer.analyze(ScanRegion(0, 5, 9, 5)) { _, _ -> BLACK })
 
-        assertEquals(5, reading.darkTopRow)
-        assertEquals(0.0, reading.relativeHeight, 0.0)
+    @Test
+    fun darkAreaBelowTwentyPercent_isNotASensor() {
+        assertNull(analyzeRows(150..150))
+        assertNull(analyzeRows(150..169))
+        assertEquals(20, analyzeRows(150..170)!!.percent)
     }
 
     private companion object {
